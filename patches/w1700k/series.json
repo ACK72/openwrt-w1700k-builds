@@ -24,10 +24,6 @@
       "original": "5bb8b4d8807dffe0789ba46bdeebabcd9a7a27b6"
     },
     {
-      "file": "0004-airoha-initialize-perstout-reset-value.patch",
-      "description": "Initialize the inherited PERSTOUT reset value."
-    },
-    {
       "file": "0005-wifi-mt76-mt7996-reg_lock-irqsave-prevent-AP-panic.patch",
       "source": "Gilly1970/Gemtek-W1700K-6.18@0aa0666de1366b69d5d73d98c19809affc1f76ed",
       "selected": [
