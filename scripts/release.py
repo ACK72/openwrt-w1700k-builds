@@ -13,16 +13,20 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-RC = "w1700k-oc-rc"
-STABLE = "w1700k-oc"
+RC = "w1700k-rc"
+STABLE = "w1700k"
 PREFIX = RC + "-"
-TAG = re.compile(r"(w1700k-oc-rc|w1700k-oc|w1700k-ubi2-oc)-[0-9]+-[0-9]+\Z")
+# Earlier names: w1700k-ubi2-oc, then w1700k-oc and w1700k-oc-rc while the
+# fanboy stack overclocked by default. They are still recognized only so
+# prune() replaces them once a release with the current name is complete.
+LEGACY_RC = "w1700k-oc-rc"
+TAG = re.compile(r"(w1700k-rc|w1700k|w1700k-oc-rc|w1700k-oc|w1700k-ubi2-oc)-[0-9]+-[0-9]+\Z")
 DEVICE = "gemtek_w1700k-ubi"
 SUPPORTED_DEVICE = "gemtek,w1700k-ubi"
 TARGET = "airoha/an7581"
 MARKER = "<!-- w1700k-release:v1 -->"
 IMAGE_PREFIX = "openwrt-airoha-an7581-gemtek_w1700k-ubi-squashfs-sysupgrade-"
-RELEASE_IMAGE = re.compile(re.escape(IMAGE_PREFIX) + r"(w1700k-oc-rc|w1700k-oc)-r[0-9]+\.itb\Z")
+RELEASE_IMAGE = re.compile(re.escape(IMAGE_PREFIX) + r"(w1700k-rc|w1700k|w1700k-oc-rc|w1700k-oc)-r[0-9]+\.itb\Z")
 LEGACY_IMAGE = re.compile(re.escape(IMAGE_PREFIX) + r"r[0-9]+\.itb\Z")
 PROVENANCE = re.compile(r"<!-- w1700k-build:(\{[^\n]+\}) -->")
 
@@ -160,7 +164,7 @@ def managed(release):
 
 def channel(release):
     match = TAG.fullmatch(release.get("tag_name", ""))
-    return (RC if match[1] == RC else STABLE) if match else None
+    return (RC if match[1] in (RC, LEGACY_RC) else STABLE) if match else None
 
 
 def provenance(release):
@@ -174,7 +178,7 @@ def provenance(release):
     for name in ("run_id", "build_attempt"):
         if not re.fullmatch(r"[0-9]+", data.get(name, "")):
             raise ValueError("Invalid build provenance run")
-    if not re.fullmatch(r"w1700k-oc-rc-source-[0-9]+-[0-9]+", data.get("source_tag", "")):
+    if not re.fullmatch(r"(w1700k-rc|w1700k-oc-rc)-source-[0-9]+-[0-9]+", data.get("source_tag", "")):
         raise ValueError("Missing immutable source snapshot")
     return data
 
@@ -183,8 +187,10 @@ def complete(release):
     assets = {a["name"]: a for a in release.get("assets", []) if a.get("state") == "uploaded" and a.get("size", 0) > 0}
     names = list(assets)
     image_match = RELEASE_IMAGE.fullmatch(names[0]) if len(names) == 1 else None
+    tag_match = TAG.fullmatch(release.get("tag_name", ""))
+    # The image carries the same name as its tag, current or legacy.
     single_image = (len(release.get("assets", [])) == 1 and image_match is not None
-                    and image_match[1] == channel(release)
+                    and tag_match is not None and image_match[1] == tag_match[1]
                     and bool(re.fullmatch(r"sha256:[a-f0-9]{64}", assets[names[0]].get("digest", ""))))
     # Preserve one working legacy stable until the first manual promotion.
     legacy = release.get("tag_name", "").startswith("w1700k-ubi2-oc-") and (

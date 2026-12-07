@@ -1,4 +1,4 @@
-name: Build W1700K OC RC
+name: Build W1700K RC
 
 on:
   schedule:

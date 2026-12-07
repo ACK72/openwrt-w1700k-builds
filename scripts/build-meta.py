@@ -265,7 +265,7 @@ def keys(openwrt):
         "npu_source": npu["provider"], "npu_upstream": npu,
         "feeds": feeds, "builder": builder_hash, "builder_commit": commit, "toolchain": toolchain,
         "compiler": compiler, "host": host_hash, "build": build,
-        "config": digest_paths(openwrt, [".config"]), "channel": "w1700k-oc-rc",
+        "config": digest_paths(openwrt, [".config"]), "channel": "w1700k-rc",
         "distfeeds": distfeeds, "vermagic": vermagic, "build_base": build_base,
         "toolchain_source": source_hash, "toolchain_config": tool_config,
         "kernel_source": kernel_hash, "go_bootstrap": bootstrap,

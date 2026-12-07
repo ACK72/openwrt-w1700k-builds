@@ -30,6 +30,8 @@ def select_candidate(repo):
     if not items or not release.complete(items[0]):
         raise ValueError("No complete RC prerelease is available")
     candidate = items[0]
+    if not candidate["tag_name"].startswith(release.PREFIX):
+        raise ValueError("The newest RC still has a legacy -oc name; promote after an RC built with the current names")
     data = release.provenance(candidate)
     run = json.loads(release.gh("api", f"repos/{repo}/actions/runs/{data['run_id']}"))
     for item in (latest, run):

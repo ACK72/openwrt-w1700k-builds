@@ -40,7 +40,7 @@ fetch() {
 }
 
 valid_tag() {
-    printf '%s\n' "$1" | grep -Eq '^w1700k-oc(-rc)?-[0-9]+-[0-9]+$'
+    printf '%s\n' "$1" | grep -Eq '^w1700k(-rc)?-[0-9]+-[0-9]+$'
 }
 
 valid_digest() {
@@ -78,18 +78,19 @@ release_list() {
     # still restricting URLs, filenames, tags, sizes and digests exactly.
     jq -ce --arg repo "$REPOSITORY" --argjson max "$MAX_SIZE" '
         def digits: length > 0 and (explode | all(. >= 48 and . <= 57));
+        # Legacy w1700k-oc(-rc) tags leave extra fields and are not listed.
         def tag_suffix:
-            ltrimstr("w1700k-oc-") | ltrimstr("rc-") | split("-")
+            ltrimstr("w1700k-") | ltrimstr("rc-") | split("-")
             | length == 2 and all(.[]; digits);
         def digest:
             length == 71 and startswith("sha256:")
             and (.[7:] | explode | all((. >= 48 and . <= 57) or (. >= 97 and . <= 102)));
         [ .[] | select(.draft == false)
-          | select(.tag_name | strings | startswith("w1700k-oc-") and tag_suffix)
+          | select(.tag_name | strings | startswith("w1700k-") and tag_suffix)
           | . as $release
-          | (.tag_name | startswith("w1700k-oc-rc-")) as $rc
+          | (.tag_name | startswith("w1700k-rc-")) as $rc
           | select(.prerelease == $rc)
-          | (if $rc then "w1700k-oc-rc" else "w1700k-oc" end) as $channel
+          | (if $rc then "w1700k-rc" else "w1700k" end) as $channel
           | [.assets[] | select(.state == "uploaded")
              | ("openwrt-airoha-an7581-gemtek_w1700k-ubi-squashfs-sysupgrade-" + $channel + "-r") as $prefix
              | select(.name | strings | startswith($prefix) and endswith(".itb")

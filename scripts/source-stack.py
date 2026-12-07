@@ -19,8 +19,8 @@ UPSTREAM_REPO = "https://github.com/openwrt/openwrt.git"
 FANBOY_REPO = "https://github.com/OpenWRT-fanboy/OpenW1700k.git"
 # Fanboy replaced ubi2-oc with ubi2 on 2026-11-15; z-ubi2-YYMMDD are weekly copies.
 FANBOY_BRANCH = "ubi2"
-RC = "w1700k-oc-rc"
-STABLE = "w1700k-oc"
+RC = "w1700k-rc"
+STABLE = "w1700k"
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 RELEASE = re.compile(r"^(PKG_RELEASE\s*:?=\s*)(\d+)[ \t]*$", re.M)
 
@@ -176,7 +176,7 @@ def compose(root, patches, builder, source=None, upstream=UPSTREAM_REPO, fanboy=
 def publish(root, manifest, run_id, attempt):
     if not re.fullmatch(r"[0-9]+", run_id) or not re.fullmatch(r"[0-9]+", attempt):
         raise ValueError("Invalid workflow identity")
-    snapshot = f"w1700k-oc-rc-source-{run_id}-{attempt}"
+    snapshot = f"{RC}-source-{run_id}-{attempt}"
     manifest["source_tag"] = snapshot
     git(root, "tag", "-a", snapshot, manifest["source"], "-m", json.dumps(manifest, sort_keys=True))
     # Keep vendor objects reachable even after its next force push.

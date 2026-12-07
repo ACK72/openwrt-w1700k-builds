@@ -1,4 +1,4 @@
-name: Promote W1700K OC RC to stable
+name: Promote W1700K RC to stable
 
 on:
   workflow_dispatch:
