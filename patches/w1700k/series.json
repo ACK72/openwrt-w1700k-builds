@@ -157,6 +157,11 @@
       "file": "0023-wifi-keep-other-radios-transmitting-during-channel-switch.patch",
       "description": "wifi: on multi-radio devices, run the TX worker for the other radios while one radio drains and switches channel, and wait for the frames queued before the switch on a shared ring",
       "author": "ACK72 <acikom72@gmail.com>"
+    },
+    {
+      "file": "0024-airoha-keep-the-packet-steering-default-and-hotplug.patch",
+      "description": "airoha: drop fanboy's uci-default that sets packet_steering 2 after every sysupgrade and the per-netdev 60-packet-steering hotplug; 25-w1700k-packet-steering and the documented unset default stay",
+      "author": "ACK72 <acikom72@gmail.com>"
     }
   ]
 }

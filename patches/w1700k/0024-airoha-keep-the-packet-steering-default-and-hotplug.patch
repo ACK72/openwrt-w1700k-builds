@@ -1,0 +1,62 @@
+From: ACK72 <acikom72@gmail.com>
+Date: Mon, 7 Dec 2026 19:56:55 +0900
+Subject: [PATCH] airoha: keep the packet steering default and hotplug of this
+ firmware
+
+Fanboy's "wifi: mt76: mix NPU flow indices into full-width RPS hashes"
+adds two files besides the mt76 patch. Both conflict with the steering
+that w1700k-custom installs.
+
+uci-defaults/99-packet-steering sets packet_steering to 2 whenever it is
+unset. uci-defaults run again after every sysupgrade, so an upgrade would
+switch every device that keeps the default to RPS on CPUs 0-3 with both
+RFS tables. Here an unset value means the documented default: group
+placement with RPS and per-queue RFS off (docs/network-steering.md). The
+pairing mode it works around belongs to netifd's packet-steering.uc, which
+never runs here: /usr/libexec/platform/packet-steering.sh takes precedence
+and calls w1700k-affinity.uc.
+
+hotplug.d/net/60-packet-steering reloads packet_steering after every
+netdev add, one reload per device. 25-w1700k-packet-steering already
+covers recreated Wi-Fi netdevs once packet steering is enabled and
+coalesces a burst of adds into one reload, so the second hook only runs
+w1700k-affinity.uc again.
+
+Drop both files. The mt76 hash change stays: it spreads NPU flows across
+CPUs whenever RPS is enabled with packet_steering 2.
+
+diff --git a/package/network/config/netifd/files/etc/hotplug.d/net/60-packet-steering b/package/network/config/netifd/files/etc/hotplug.d/net/60-packet-steering
+deleted file mode 100644
+index cbf0b61773..0000000000
+--- a/package/network/config/netifd/files/etc/hotplug.d/net/60-packet-steering
++++ /dev/null
+@@ -1,15 +0,0 @@
+-#!/bin/sh
+-
+-# Re-apply packet steering after a netdev is (re)created. Wifi VAPs come
+-# back with kernel-default (empty) rps masks on every reload, and the
+-# packet_steering init triggers only cover network/firewall reloads and
+-# interface events, not radio reconfiguration.
+-
+-[ "$ACTION" = add ] || exit 0
+-dev="${DEVICENAME:-$INTERFACE}"
+-[ -n "$dev" ] && [ -e "/sys/class/net/$dev/queues/rx-0/rps_cpus" ] || exit 0
+-
+-(
+-	sleep 1
+-	flock /var/run/packet-steering.hotplug /etc/init.d/packet_steering reload
+-) &
+diff --git a/target/linux/airoha/an7581/base-files/etc/uci-defaults/99-packet-steering b/target/linux/airoha/an7581/base-files/etc/uci-defaults/99-packet-steering
+deleted file mode 100644
+index 920d9e4834..0000000000
+--- a/target/linux/airoha/an7581/base-files/etc/uci-defaults/99-packet-steering
++++ /dev/null
+@@ -1,8 +0,0 @@
+-# Default AN7581 packet steering to all-CPU mode. The netifd pairing mode
+-# assigns mt7996 a single-CPU rps mask, which defeats per-flow RPS
+-# spreading for NPU-bypassed traffic. Explicit user settings are kept.
+-
+-[ "$(uci -q get network.@globals[0].packet_steering)" ] || \
+-	uci set network.@globals[0].packet_steering='2'
+-
+-uci commit network
