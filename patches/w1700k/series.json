@@ -1,6 +1,6 @@
 {
   "base": "e304e64c26e026127d5ef26ec3360f7bdc92f69c",
-  "description": "W1700K patches, applied after the complete fanboy ubi2-oc stack.",
+  "description": "W1700K patches, applied after the complete fanboy ubi2 stack.",
   "release_offset": {
     "description": "After the patches, set each recipe's PKG_RELEASE to the official release plus this offset, so apk keeps the patched packages above official builds of the same source. Replaces the former release patch 0004-package-bump-mt76-and-hostapd-releases-after-backpor.patch, whose context broke on every upstream release bump.",
     "offset": 100,

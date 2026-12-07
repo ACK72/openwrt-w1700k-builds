@@ -17,6 +17,8 @@ from repositories import repository_url
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM_REPO = "https://github.com/openwrt/openwrt.git"
 FANBOY_REPO = "https://github.com/OpenWRT-fanboy/OpenW1700k.git"
+# Fanboy replaced ubi2-oc with ubi2 on 2026-11-15; z-ubi2-YYMMDD are weekly copies.
+FANBOY_BRANCH = "ubi2"
 RC = "w1700k-oc-rc"
 STABLE = "w1700k-oc"
 SHA = re.compile(r"[a-f0-9]{40}\Z")
@@ -73,8 +75,14 @@ def checkout(root, source, upstream, fanboy):
     git(root, "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
     for name, url in (("origin", source), ("upstream", upstream), ("fanboy", fanboy)):
         git(root, "remote", "add", name, url)
+    # A missing branch otherwise stops at git fetch with only "exit code 1" in the summary.
+    available = sorted(line.split("\trefs/heads/", 1)[1]
+                       for line in git(root, "ls-remote", "--heads", "fanboy").splitlines())
+    if FANBOY_BRANCH not in available:
+        raise ValueError(f"Fanboy has no {FANBOY_BRANCH} branch; it has: {', '.join(available)}")
     # Freeze the vendor first, then obtain the official history containing its base.
-    git(root, "fetch", "--filter=blob:none", "--no-tags", "fanboy", "+refs/heads/ubi2-oc:refs/remotes/fanboy/ubi2-oc")
+    git(root, "fetch", "--filter=blob:none", "--no-tags", "fanboy",
+        f"+refs/heads/{FANBOY_BRANCH}:refs/remotes/fanboy/{FANBOY_BRANCH}")
     git(root, "fetch", "--filter=blob:none", "--no-tags", "upstream", "+refs/heads/main:refs/remotes/upstream/main")
 
 
@@ -113,9 +121,9 @@ def compose(root, patches, builder, source=None, upstream=UPSTREAM_REPO, fanboy=
     if not SHA.fullmatch(builder):
         raise ValueError("The builder revision must be an exact commit")
     checkout(root, source or repository_url("openwrt"), upstream, fanboy)
-    heads = {name: remote_head(root, name) for name in ("main", "ubi2-oc", RC)}
+    heads = {name: remote_head(root, name) for name in ("main", FANBOY_BRANCH, RC)}
     official = git(root, "rev-parse", "refs/remotes/upstream/main")
-    vendor = git(root, "rev-parse", "refs/remotes/fanboy/ubi2-oc")
+    vendor = git(root, "rev-parse", f"refs/remotes/fanboy/{FANBOY_BRANCH}")
     bases = git(root, "merge-base", "--all", official, vendor).splitlines()
     if len(bases) != 1:
         raise ValueError("Ambiguous fanboy patch base")
@@ -174,7 +182,7 @@ def publish(root, manifest, run_id, attempt):
     # Keep vendor objects reachable even after its next force push.
     vendor_tag = "sources/fanboy/" + manifest["fanboy"]
     git(root, "tag", vendor_tag, manifest["fanboy"])
-    refs = {"main": manifest["upstream"], "ubi2-oc": manifest["fanboy"], RC: manifest["source"]}
+    refs = {"main": manifest["upstream"], FANBOY_BRANCH: manifest["fanboy"], RC: manifest["source"]}
     archives = []
     for branch, previous in manifest["previous"].items():
         if previous:
