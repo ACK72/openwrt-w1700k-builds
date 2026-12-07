@@ -494,3 +494,36 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
         run: python3 scripts/release.py publish release-payload release-assets
+
+  # Scheduled runs failed daily for three weeks without anyone noticing. Keep
+  # one open issue while runs fail, so the repository's watchers get mail.
+  report:
+    if: always() && github.ref == 'refs/heads/main'
+    needs: [environment, compose, clean-drafts, build, publish]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the build failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          title='W1700K RC build is failing'
+          issue=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "map(select(.title == \"$title\")) | first | .number // empty")
+          if [[ $FAILED == true ]]; then
+            body="Run $RUN_URL ($EVENT) failed at $(date -u +%FT%TZ)."
+            if [[ -n $issue ]]; then
+              gh issue comment "$issue" --body "$body"
+            else
+              gh issue create --title "$title" --body "$body"
+            fi
+          elif [[ $CANCELLED != true && -n $issue ]]; then
+            gh issue close "$issue" --comment "Run $RUN_URL ($EVENT) succeeded."
+          fi
