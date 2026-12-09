@@ -162,6 +162,11 @@
       "file": "0024-airoha-keep-the-packet-steering-default-and-hotplug.patch",
       "description": "airoha: drop fanboy's uci-default that sets packet_steering 2 after every sysupgrade and the per-netdev 60-packet-steering hotplug; 25-w1700k-packet-steering and the documented unset default stay",
       "author": "ACK72 <acikom72@gmail.com>"
+    },
+    {
+      "file": "0025-libxml2-let-the-host-install-run-again.patch",
+      "description": "libxml2: remove the xml2-config symlink before the host install, so an install over an earlier one does not stop at mv (builds that reuse staging_dir/hostpkg)",
+      "author": "ACK72 <acikom72@gmail.com>"
     }
   ]
 }

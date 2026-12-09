@@ -1,0 +1,34 @@
+From: ACK72 <acikom72@gmail.com>
+Date: Wed, 9 Dec 2026 17:55:00 +0900
+Subject: [PATCH] libxml2: let the host install run again over an earlier one
+
+Host/Install moves the installed xml2-config to
+$(GNU_HOST_NAME)-xml2-config and leaves a symlink to it in its place.
+When the install runs again into the same staging directory, CMake finds
+xml2-config, follows the symlink to a file of the same age and skips it as
+up to date. mv then refuses to move the symlink onto its own target:
+
+  mv: '.../bin/xml2-config' and '.../bin/aarch64-unknown-linux-gnu-xml2-config' are the same file
+
+The builder restores staging_dir/hostpkg from the previous build and
+removes the host install stamps, so every build that reuses that state
+stopped here (run 47999606242).
+
+Remove the symlink first, so CMake installs a fresh xml2-config and the
+move and the symlink work as on the first install.
+---
+ package/libs/libxml2/Makefile | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/package/libs/libxml2/Makefile b/package/libs/libxml2/Makefile
+index 53a8640f56..27689527ca 100644
+--- a/package/libs/libxml2/Makefile
++++ b/package/libs/libxml2/Makefile
+@@ -100,6 +100,7 @@ define Build/InstallDev
+ endef
+ 
+ define Host/Install
++	$(RM) $(1)/bin/xml2-config
+ 	$(call Host/Install/Default)
+ 	mv $(1)/bin/xml2-config $(1)/bin/$(GNU_HOST_NAME)-xml2-config
+ 	$(LN) $(GNU_HOST_NAME)-xml2-config $(1)/bin/xml2-config
