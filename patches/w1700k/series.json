@@ -32,14 +32,6 @@
       "author": "Shayne Chen <shayne.chen@mediatek.com>"
     },
     {
-      "file": "0006-wifi-mt76-fix-queue-assignment-for-disassoc-packets.patch",
-      "source": "Gilly1970/Gemtek-W1700K-6.18@0aa0666de1366b69d5d73d98c19809affc1f76ed",
-      "selected": [
-        "042"
-      ],
-      "author": "Peter Chiu <chui-hao.chiu@mediatek.com>"
-    },
-    {
       "file": "0007-wifi-fix-npu-rx-buffer-ownership.patch",
       "description": "wifi: validate NPU RX ownership with a single-buffer fast path",
       "author": "ACK72 <acikom72@gmail.com>",
