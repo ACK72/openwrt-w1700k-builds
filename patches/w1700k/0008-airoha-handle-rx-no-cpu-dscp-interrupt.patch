@@ -1,43 +1,14 @@
 From: ACK72 <ACK72@users.noreply.github.com>
-Subject: [PATCH] airoha: select Gilly event bounds and Ethernet correctness fixes
+Subject: [PATCH] airoha: hand RX no-CPU-descriptor interrupts to RX NAPI
 
-Carry two fixes selected from Gilly1970/Gemtek-W1700K-6.18 at
-0aa0666de1366b69d5d73d98c19809affc1f76ed:
+Carry Vitaliy Sochnev's netdev fix that hands RX no-CPU-descriptor
+interrupts to RX NAPI, selected from Gilly1970/Gemtek-W1700K-6.18 at
+0aa0666de1366b69d5d73d98c19809affc1f76ed (Gilly 980). Gilly 949 and 957
+are upstream as airoha 185 and 188.
 
-- mt76: size the ALL_STA AIR_TIME tag that the station statistics patch
-  adds, which upstream's event bounds would otherwise discard (Gilly 026
-  and 044 are upstream in mt76).
-- airoha: Vitaliy Sochnev's netdev fix that hands RX no-CPU-descriptor
-  interrupts to RX NAPI (Gilly 980). Gilly 949 and 957 are upstream as
-  airoha 185 and 188.
+The mt76 AIR_TIME event sizing that this patch also carried is upstream
+in mt76 since 2026-12-08 (5ee69a63), as are Gilly 026 and 044.
 
-diff --git a/package/kernel/mt76/patches/9999-x-mt7996-bound-events.patch b/package/kernel/mt76/patches/9999-x-mt7996-bound-events.patch
-new file mode 100644
---- /dev/null
-+++ b/package/kernel/mt76/patches/9999-x-mt7996-bound-events.patch
-@@ -0,0 +1,22 @@
-+From: ACK72 <ACK72@users.noreply.github.com>
-+Subject: [PATCH] mt7996: keep AIR_TIME events within the station event bounds
-+
-+Upstream mt76 now bounds the ALL_STA and countdown events itself
-+(56c8b4a4b407 and d17b8d5eff29), replacing the earlier adaptation of
-+Gilly 026 and 044. Its ALL_STA element sizes omit the AIR_TIME tag added
-+by the station statistics patch, so those events would be discarded.
-+Size AIR_TIME entries like the other tags so airtime is still reported.
-+Source: Gilly1970/Gemtek-W1700K-6.18 at 0aa0666de1366b69d5d73d98c19809affc1f76ed.
-+
-+--- a/mt7996/mcu.c
-++++ b/mt7996/mcu.c
-+@@ -928,6 +928,9 @@ mt7996_mcu_rx_all_sta_info_event(struct
-+ 	case UNI_ALL_STA_TXRX_MSDU_COUNT:
-+ 		elem_size = sizeof(res->msdu_cnt[0]);
-+ 		break;
-++	case UNI_ALL_STA_TXRX_AIR_TIME:
-++		elem_size = sizeof(res->airtime[0]);
-++		break;
-+ 	default:
-+ 		return;
-+ 	}
 diff --git a/target/linux/airoha/patches-6.18/999-net-airoha-handle-RX_NO_CPU_DSCP-interrupt.patch b/target/linux/airoha/patches-6.18/999-net-airoha-handle-RX_NO_CPU_DSCP-interrupt.patch
 new file mode 100644
 --- /dev/null

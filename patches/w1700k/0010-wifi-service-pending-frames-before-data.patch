@@ -13,7 +13,7 @@ diff --git a/package/kernel/mt76/patches/9999-z-mt76-pending-before-data.patch b
 new file mode 100644
 --- /dev/null
 +++ b/package/kernel/mt76/patches/9999-z-mt76-pending-before-data.patch
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,326 @@
 +From: ACK72 <acikom72@gmail.com>
 +Date: Mon, 28 Sep 2026 22:56:33 +0900
 +Subject: [PATCH] wifi: fairly service pending frames and batch ordinary TX kicks
@@ -25,12 +25,15 @@ new file mode 100644
 +
 +Consolidates former ACK72 patches 0016, 0028.
 +
++Rebased onto mt76 2026-12-08, which guards the tx_list of every phy with
++one lock per device (dev->tx_lock).
++
 +diff --git a/mt76.h b/mt76.h
-+index 3a4ab14..0567b4e 100644
++index ac31e12..ceaccaf 100644
 +--- a/mt76.h
 ++++ b/mt76.h
-+@@ -259,6 +259,9 @@ struct mt76_queue {
-+ 	int buf_size;
++@@ -262,6 +262,9 @@ struct mt76_queue {
++ 	bool rx_drop;
 + 	bool stopped;
 + 	bool blocked;
 ++	/* Shared-hw worker admission state, separate from hardware credits. */
@@ -39,30 +42,30 @@ new file mode 100644
 + 
 + 	u8 buf_offset;
 + 	u16 flags;
-+@@ -983,6 +986,7 @@ struct mt76_dev {
++@@ -1081,6 +1084,7 @@ struct mt76_dev {
 + 	enum mt76_hwrro_mode hwrro_mode;
 + 
 + 	struct mt76_worker tx_worker;
 ++	u8 tx_pending_head;
 + 	struct napi_struct tx_napi;
-+ 
-+ 	spinlock_t token_lock;
++ 	/* protects the tx_list of every phy */
++ 	spinlock_t tx_lock;
 +diff --git a/tx.c b/tx.c
-+index 34a59c3..d955e30 100644
++index 81dbda2..b3cdc81 100644
 +--- a/tx.c
 ++++ b/tx.c
-+@@ -552,6 +552,8 @@ mt76_txq_send_burst(struct mt76_phy *phy, struct mt76_queue *q,
++@@ -621,6 +621,8 @@ mt76_txq_send_burst(struct mt76_phy *phy, struct mt76_queue *q,
 + 
 + 	spin_lock(&q->lock);
 + 	idx = __mt76_tx_queue_skb(phy, qid, skb, wcid, txq->sta, &stop);
 ++	if (idx >= 0)
 ++		q->tx_pending_last = false;
 + 	spin_unlock(&q->lock);
-+ 	if (idx < 0)
++ 	if (idx < 0 && idx != MT76_TX_DROPPED)
 + 		return idx;
-+@@ -701,13 +703,21 @@ void mt76_txq_schedule(struct mt76_phy *phy, enum mt76_txq_id qid)
++@@ -785,13 +787,21 @@ mt76_tx_disconnect_qid(struct mt76_wcid *wcid, struct sk_buff *skb)
++ 	return MT_TXQ_BE;
 + }
-+ EXPORT_SYMBOL_GPL(mt76_txq_schedule);
 + 
 ++struct mt76_tx_pending {
 ++	int budget;
@@ -84,7 +87,7 @@ new file mode 100644
 + 	struct sk_buff *skb;
 + 	int ret = 0;
 + 
-+@@ -716,6 +726,21 @@ mt76_txq_schedule_pending_wcid(struct mt76_phy *phy, struct mt76_wcid *wcid,
++@@ -800,6 +810,21 @@ mt76_txq_schedule_pending_wcid(struct mt76_phy *phy, struct mt76_wcid *wcid,
 + 		struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
 + 		struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
 + 		int qid = skb_get_queue_mapping(skb);
@@ -106,7 +109,7 @@ new file mode 100644
 + 
 + 		if ((dev->drv->drv_flags & MT_DRV_HW_MGMT_TXQ) &&
 + 		    !(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
-+@@ -732,24 +757,59 @@ mt76_txq_schedule_pending_wcid(struct mt76_phy *phy, struct mt76_wcid *wcid,
++@@ -831,24 +856,59 @@ mt76_txq_schedule_pending_wcid(struct mt76_phy *phy, struct mt76_wcid *wcid,
 + 			ret = -1;
 + 			break;
 + 		}
@@ -167,9 +170,9 @@ new file mode 100644
 ++__mt76_txq_schedule_pending(struct mt76_phy *phy,
 ++			   struct mt76_tx_pending *pending)
 + {
++ 	struct mt76_dev *dev = phy->dev;
 + 	LIST_HEAD(tx_list);
-+ 	int ret = 0;
-+@@ -764,28 +824,47 @@ void mt76_txq_schedule_pending(struct mt76_phy *phy)
++@@ -864,28 +924,40 @@ void mt76_txq_schedule_pending(struct mt76_phy *phy)
 + 	list_splice_init(&phy->tx_list, &tx_list);
 + 	while (!list_empty(&tx_list)) {
 + 		struct mt76_wcid *wcid;
@@ -178,7 +181,7 @@ new file mode 100644
 + 		wcid = list_first_entry(&tx_list, struct mt76_wcid, tx_list);
 + 		list_del_init(&wcid->tx_list);
 + 
-+ 		spin_unlock(&phy->tx_lock);
++ 		spin_unlock(&dev->tx_lock);
 + 		if (ret >= 0)
 +-			ret = mt76_txq_schedule_pending_wcid(phy, wcid, &wcid->tx_offchannel);
 ++			ret = mt76_txq_schedule_pending_wcid(phy, wcid,
@@ -187,7 +190,7 @@ new file mode 100644
 +-			ret = mt76_txq_schedule_pending_wcid(phy, wcid, &wcid->tx_pending);
 ++			ret = mt76_txq_schedule_pending_wcid(phy, wcid,
 ++							  &wcid->tx_pending, pending);
-+ 		spin_lock(&phy->tx_lock);
++ 		spin_lock(&dev->tx_lock);
 + 
 + 		if ((!skb_queue_empty(&wcid->tx_pending) ||
 + 		     !skb_queue_empty(&wcid->tx_offchannel)) &&
@@ -204,22 +207,30 @@ new file mode 100644
 + 	}
 ++	/* Unvisited WCIDs precede the just-serviced WCID on the next pass. */
 ++	list_splice(&tx_list, &phy->tx_list);
-+ 	spin_unlock(&phy->tx_lock);
++ 	spin_unlock(&dev->tx_lock);
 + 
 + 	rcu_read_unlock();
 + 	local_bh_enable();
 + }
++-EXPORT_SYMBOL_GPL(mt76_txq_schedule_pending);
++ 
++ void mt76_txq_purge_pending(struct mt76_phy *phy)
++ {
++@@ -907,6 +979,13 @@ void mt76_txq_purge_pending(struct mt76_phy *phy)
++ }
++ EXPORT_SYMBOL_GPL(mt76_txq_purge_pending);
 + 
 ++void mt76_txq_schedule_pending(struct mt76_phy *phy)
 ++{
 ++	/* Channel changes and legacy callers keep their original drain behavior. */
 ++	__mt76_txq_schedule_pending(phy, NULL);
 ++}
+++EXPORT_SYMBOL_GPL(mt76_txq_schedule_pending);
 ++
 + void mt76_txq_schedule_all(struct mt76_phy *phy)
 + {
 + 	struct mt76_phy *main_phy = &phy->dev->phy;
-+@@ -801,15 +880,106 @@ void mt76_txq_schedule_all(struct mt76_phy *phy)
++@@ -922,15 +1001,106 @@ void mt76_txq_schedule_all(struct mt76_phy *phy)
 + }
 + EXPORT_SYMBOL_GPL(mt76_txq_schedule_all);
 + 

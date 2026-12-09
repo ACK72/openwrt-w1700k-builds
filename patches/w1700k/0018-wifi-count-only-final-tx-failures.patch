@@ -13,7 +13,7 @@ diff --git a/package/kernel/mt76/patches/9999-zzzzzzzz-0018-wifi-count-only-fina
 new file mode 100644
 --- /dev/null
 +++ b/package/kernel/mt76/patches/9999-zzzzzzzz-0018-wifi-count-only-final-tx-failures.patch
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,26 @@
 +From: ACK72 <acikom72@gmail.com>
 +Date: Tue, 29 Sep 2026 23:30:00 +0900
 +Subject: [PATCH] wifi: mt76: mt7996: count only final TX failures
@@ -27,11 +27,8 @@ new file mode 100644
 +
 +--- a/mt7996/mac.c
 ++++ b/mt7996/mac.c
-+@@ -1308,14 +1308,16 @@
-+
-+ 			if (!wcid)
-+ 				continue;
-+
++@@ -1629,8 +1629,10 @@ next:
++ 
 + 			count = FIELD_GET(MT_TXFREE_INFO_COUNT, info);
 + 			tx_retries = count ? count - 1 : 0;
 +-			tx_failed = tx_retries +
@@ -40,9 +37,6 @@ new file mode 100644
 ++			 * attempts; retries are reported separately.
 ++			 */
 ++			tx_failed = !!FIELD_GET(MT_TXFREE_INFO_STAT, info);
-+
-+ 			wcid->stats.tx_retries += tx_retries;
-+ 			wcid->stats.tx_failed += tx_failed;
-+ 			continue;
-+ 		}
-+
++ 
++ 			atomic_add(tx_retries, &msta->tx_retries);
++ 			atomic_add(tx_failed, &msta->tx_failed);

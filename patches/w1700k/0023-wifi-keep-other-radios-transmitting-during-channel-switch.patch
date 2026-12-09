@@ -21,7 +21,7 @@ diff --git a/package/kernel/mt76/patches/9999-zzzzzzzz-0023-wifi-keep-other-radi
 new file mode 100644
 --- /dev/null
 +++ b/package/kernel/mt76/patches/9999-zzzzzzzz-0023-wifi-keep-other-radios-transmitting-during-channel-switch.patch
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,177 @@
 +From: ACK72 <acikom72@gmail.com>
 +Date: Tue, 10 Nov 2026 21:31:00 +0900
 +Subject: [PATCH] wifi: mt76: keep other radios transmitting during a channel switch
@@ -42,6 +42,7 @@ new file mode 100644
 +wakeup. A device with a single radio keeps the previous behavior.
 +
 +diff --git a/mac80211.c b/mac80211.c
++index f15edfd..973c8d4 100644
 +--- a/mac80211.c
 ++++ b/mac80211.c
 +@@ -4,6 +4,7 @@
@@ -52,7 +53,7 @@ new file mode 100644
 + #include "mt76.h"
 + 
 + #define CHAN2G(_idx, _freq) {			\
-+@@ -1058,6 +1059,98 @@ void mt76_phy_chandef_set(struct mt76_phy *phy,
++@@ -1146,6 +1147,98 @@ void mt76_phy_chandef_set(struct mt76_phy *phy,
 + }
 + EXPORT_SYMBOL_GPL(mt76_phy_chandef_set);
 + 
@@ -151,7 +152,7 @@ new file mode 100644
 + int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
 + 		       bool offchannel)
 + {
-+@@ -1066,7 +1159,10 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
++@@ -1154,7 +1247,10 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
 + 	struct cfg80211_chan_def old_main = phy->main_chandef;
 + 	struct mt76_channel_state *old_state = phy->chan_state;
 + 	bool old_offchannel = phy->offchannel;
@@ -162,7 +163,7 @@ new file mode 100644
 + 	int ret;
 + 
 + 	if (test_bit(MT76_MCU_RESET, &dev->phy.state))
-+@@ -1077,8 +1173,23 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
++@@ -1165,8 +1261,23 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
 + 
 + 	set_bit(MT76_RESET, &phy->state);
 + 	mt76_mgmt_tx_expire(phy);
@@ -188,7 +189,7 @@ new file mode 100644
 + 		phy->chan_switch_tx_timeouts++;
 + 	mt76_update_survey(phy);
 + 
-+@@ -1117,7 +1228,8 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
++@@ -1205,7 +1316,8 @@ int __mt76_set_channel(struct mt76_phy *phy, struct cfg80211_chan_def *chandef,
 + 		phy->chan_state = old_state;
 + 		phy->offchannel = old_offchannel;
 + 	}

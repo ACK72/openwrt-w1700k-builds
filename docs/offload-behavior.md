@@ -1,8 +1,8 @@
 # Offload counters and shared resources
 
-The mt7996 watchdog collects station statistics once per device interval,
-including on Airoha NPU systems. Multiple active radios share the poll and its
-error backoff. Rate, airtime and RSSI queries remain enabled.
+mt76 asks for the station statistics from the MAC work of the first running
+band, as the firmware reports every band at once. On Airoha NPU systems it also
+asks for the firmware MSDU packet counters, as it does with WED (patch 0013).
 
 For a non-MLO station using NPU offload, packet counts come from the firmware
 MSDU totals accumulated by the driver. They can remain zero until the first
@@ -54,10 +54,12 @@ See the [pinned source patch collection](https://github.com/Gilly1970/Gemtek-W17
 
 ## Guarded forwarding and control paths
 
-Single-descriptor NPU RX packets use a separate path with the same completion,
-buffer and length checks as fragmented packets. Multi-descriptor packets still
-wait for the whole chain before any page ownership changes. Receive delivery
-and station power-save processing retain their per-packet ordering.
+mt76 reads an NPU RX descriptor only after the NPU marks it done, and keeps a
+packet whose descriptors are not all done across NAPI polls. Patch 0007 drops
+a packet with a fragment length of 0 or above its buffer, returns the page of a
+fragment that no longer fits the packet, and orders each refilled descriptor
+for the NPU. Receive delivery and station power-save processing retain their
+per-packet ordering.
 
 Ordinary queued pending TX payloads publish up to four descriptors per kick.
 Control, status-requested, port-control, offchannel and power-save/DTIM traffic

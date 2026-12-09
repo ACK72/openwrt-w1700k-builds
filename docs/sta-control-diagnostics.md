@@ -3,8 +3,8 @@
 The firmware includes two separate mt76 changes:
 
 - `0012`: optional host-side timing diagnostics. Recording is **off by default**.
-- `0013`: device-wide STA statistics polling shared by the active PHYs. Per-radio
-  survey and MAC counters retain their existing work cycle.
+- `0013`: station packet counts from the firmware MSDU counters with NPU offload.
+  Per-radio survey and MAC counters retain their existing work cycle.
 
 These changes were introduced in mt76 package release 12. They do not move
 authentication or reconnection into the NPU. The diagnostic patch retains beacon thresholds,
@@ -104,7 +104,7 @@ time, not a timestamp measured over the air. Event meanings are:
 | 8 | Control TX submitted to mt76 | frame control | link ID | EAPOL flag | 0 |
 | 9 | Control RX decoded | frame control | RX flags | 0 | 0 |
 | 10 | STA state callback requested | old state | new state | interface type | 0 |
-| 11 | Device-wide STA poll completed | elapsed us | 0 | 0 | first query error, or 0 |
+| 11 | Device-wide STA poll completed (not recorded since mt76 2026-12-08) | elapsed us | 0 | 0 | first query error, or 0 |
 
 TX/RX control events cover authentication, association/reassociation and
 deauthentication/disassociation at the instrumented driver paths. TX also marks
@@ -114,34 +114,19 @@ STA state change. Use wpa_supplicant and mac80211 events for the full protocol
 timeline. MCU timings cover the common skb-based command path, not an
 independent firmware-side clock or every chipset-specific transport.
 
-## Device-wide polling
+## Station polling
 
-The first PHY whose statistics cycle is due performs the global rate, airtime
-and RSSI requests. Byte and packet requests are enabled with either WED or NPU.
-Other PHYs share a deadline at least five watchdog ticks after that sequence
-finishes. The next request may be later because it still runs on an eligible
-PHY's normal statistics cycle. No dedicated primary PHY is required.
+Since mt76 2026-12-08, mt76 itself asks for the station statistics that the
+firmware reports for every band at once from the MAC work of the first running
+band only: airtime, byte counters and the RSSI of the stations on the poll list.
+Each band still asks for the TX rates. Patch `0013` adds the MSDU packet
+counters on NPU systems, as mt76 does with WED. The device-wide poll interval,
+error backoff and STA poll event 11 of earlier builds are gone.
 
-Errors also advance this deadline, preventing an immediate retry by each other
-PHY. The next eligible cycle retries. The existing MCU serialization and
-per-radio counter collection remain in place. Compared with repeated global
-queries from multiple PHYs, the global sampling frequency is lower; verify
-airtime accounting and RSSI/rate update responsiveness during device testing.
-
-Only the solicited RSSI response wait releases the device mutex. A device-wide
-in-flight flag prevents another PHY from starting a duplicate poll. Each
-requested WCID carries a host-side lifetime snapshot; samples crossing that
-station's removal/reallocation are discarded. Unrelated station changes do not
-discard valid samples. MCU reset cancels the reply, and no station pointer is
-retained for use across the wait.
-Rate, airtime and traffic-counter requests retain their asynchronous protocol
-and counter semantics. An invalidated RSSI sample is retried on the next normal
-cycle, without extending the configured polling interval.
-
-Event 4's second duration includes this unlocked RSSI wait and subsequent lock
-reacquisition. It is elapsed work time, not continuous mutex ownership. Event 11
-also measures elapsed time; completion of asynchronous ALL_STA requests does
-not establish that every firmware statistics event has already arrived.
+The RSSI query keeps the device mutex while it waits for the firmware, so
+event 4's second duration is again time with the mutex held. Completion of the
+asynchronous ALL_STA requests does not establish that every firmware statistics
+event has already arrived.
 
 Disabled collectors are gated at their call sites by a shared static key and
 a per-device enable flag. Enabling another adapter does not enable this one's

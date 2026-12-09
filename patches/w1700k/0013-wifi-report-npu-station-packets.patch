@@ -1,0 +1,81 @@
+From: ACK72 <acikom72@gmail.com>
+Date: Mon, 28 Sep 2026 22:56:33 +0900
+Subject: [PATCH] wifi: report NPU station packets from the firmware counters
+
+Frames of flows that the NPU offloads bypass mac80211. Poll the firmware
+MSDU counters with the NPU too, as with WED, and report the packet counts
+of a non-MLD station from them. mt76 2026-12-08 asks for the station
+counters from the first running band itself, which replaces the
+device-wide poll that this patch used to add.
+
+Consolidates former ACK72 patches 0020, 0023, 0030.
+
+Adapted-from: Gilly <gilroyscott1970@gmail.com>, patches 039 and 046
+Source: https://github.com/Gilly1970/Gemtek-W1700K-6.18/tree/4b8fb8c3a2619dd239fb44fd511ee2848a07e768/openwrt-patches
+
+diff --git a/package/kernel/mt76/patches/9999-zzz-mt7996-device-sta-poll.patch b/package/kernel/mt76/patches/9999-zzz-mt7996-device-sta-poll.patch
+new file mode 100644
+--- /dev/null
++++ b/package/kernel/mt76/patches/9999-zzz-mt7996-device-sta-poll.patch
+@@ -0,0 +1,61 @@
++From: ACK72 <acikom72@gmail.com>
++Date: Mon, 28 Sep 2026 22:56:33 +0900
++Subject: [PATCH] wifi: mt76: mt7996: report NPU station packets from the firmware counters
++
++Frames of flows that the NPU offloads bypass mac80211, which then counts
++only the frames that reach the host. Poll the firmware MSDU counters with
++the NPU too, as with WED, and report the packet counts of a non-MLD
++station from them. Bytes stay with mac80211, as ADM_STAT bytes are not
++filled on all NPU bands.
++
++Rebased onto mt76 2026-12-08, which asks for the ALL_STA counters and the
++station RSSI from the MAC work of the first running band only (77bb6268,
++5ee69a63, 5cc5adf2). That replaces the device-wide poll interval of this
++patch. Its error backoff, its single ALL_STA tag dispatch and the release
++of the device mutex during the RSSI wait are dropped: the event handler
++and the RSSI query were rewritten upstream, and the new query keeps the
++mutex while it matches replies to stations.
++
++Consolidates former ACK72 patches 0020, 0023, 0030.
++
++Adapted-from: Gilly <gilroyscott1970@gmail.com>, patches 039 and 046
++Source: https://github.com/Gilly1970/Gemtek-W1700K-6.18/tree/4b8fb8c3a2619dd239fb44fd511ee2848a07e768/openwrt-patches
++
++diff --git a/mt7996/mac.c b/mt7996/mac.c
++index 0c15a8b..e61c0a7 100644
++--- a/mt7996/mac.c
+++++ b/mt7996/mac.c
++@@ -3613,7 +3613,8 @@ void mt7996_mac_work(struct work_struct *work)
++ 			mt7996_mac_airtime_request(phy);
++ 			mt7996_mac_sta_poll(phy->dev);
++ 			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_ADM_STAT);
++-			if (mtk_wed_device_active(&phy->dev->mt76.mmio.wed))
+++			if (mtk_wed_device_active(&phy->dev->mt76.mmio.wed) ||
+++			    mt76_npu_device_active(&phy->dev->mt76))
++ 				mt7996_mcu_get_all_sta_info(phy,
++ 							    UNI_ALL_STA_TXRX_MSDU_COUNT);
++ 		}
++diff --git a/mt7996/main.c b/mt7996/main.c
++index 6442232..b832597 100644
++--- a/mt7996/main.c
+++++ b/mt7996/main.c
++@@ -3700,6 +3700,19 @@ static void mt7996_sta_statistics(struct ieee80211_hw *hw,
++ 		sinfo->tx_packets = tx_packets;
++ 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_PACKETS);
++ 
+++		sinfo->rx_packets = rx_packets;
+++		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
+++	} else if (mt76_npu_device_active(&dev->mt76) && !sta->mlo) {
+++		/* Frames of flows that the NPU offloads bypass mac80211, so
+++		 * take the packet counts from the firmware MSDU counters, also
+++		 * before their first report: mixing in the mac80211 count would
+++		 * make the totals jump when the first report arrives. ADM_STAT
+++		 * bytes are not filled on all NPU bands, so mac80211 keeps the
+++		 * byte counts. An MLD also needs the counts of removed links.
+++		 */
+++		sinfo->tx_packets = tx_packets;
+++		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_PACKETS);
+++
++ 		sinfo->rx_packets = rx_packets;
++ 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
++ 	}
