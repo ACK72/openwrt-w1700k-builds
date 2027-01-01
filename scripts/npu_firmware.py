@@ -12,8 +12,15 @@ BINARIES = ("en7581_MT7996_npu_rv32.bin", "en7581_MT7996_npu_data.bin")
 RECIPES = ("package/firmware/linux-firmware/Makefile",
            "package/firmware/linux-firmware/airoha.mk")
 FILES = "package/firmware/linux-firmware/files/airoha"
-# fanboy's "linux-firmware: use NPU v0.8 firmware" copies the v0.8 test binaries
-# unchanged from this commit. The source publishes no license for them.
+# fanboy's "linux-firmware: use NPU v0.8 firmware" puts the binaries over the ones
+# from linux-firmware with this step and leaves the package recipe as it is.
+COMPILE = b"define Build/Compile\n"
+PREPARE = (b"define Build/Prepare\n"
+           b"\t$(call Build/Prepare/Default)\n"
+           b"\t$(CP) ./files/airoha/. $(PKG_BUILD_DIR)/airoha/\n"
+           b"endef\n\n")
+# The v0.8 test binaries, unchanged from this commit. The source publishes no
+# license for them.
 PROVIDER = {"provider": "airoha-npu", "version": "0.8-test",
             "source": "https://github.com/zhengping-zhang/airoha-npu",
             "commit": "1df6a36f849ea52cadfc326ec5b583d658be630e"}
@@ -32,21 +39,18 @@ def npu_info(openwrt):
     official = {name: subprocess.check_output([
         "git", "-c", f"safe.directory={openwrt.resolve()}", "-C", str(openwrt),
         "show", f"{upstream}:{name}"]) for name in RECIPES}
-    # The recipe may differ from the official one only by installing the pinned blobs.
-    # Local checkouts compare with their own HEAD, which already installs them.
-    expected = official[RECIPES[1]]
-    pinned = {name: f"./files/airoha/{name}".encode() for name in BINARIES}
+    # The recipes may differ from the official ones only by the step that installs
+    # the pinned blobs. Local checkouts compare with their own HEAD, which has it.
+    makefile, recipe = (official[name] for name in RECIPES)
     if upstream != "HEAD":
-        for name in BINARIES:
-            stock = f"$(PKG_BUILD_DIR)/airoha/{name}".encode()
-            if expected.count(stock) != 1:
-                raise ValueError("Unexpected upstream linux-firmware recipe; review the NPU provider")
-            expected = expected.replace(stock, pinned[name])
-    if (any(expected.count(line) != 1 for line in pinned.values())
-            or f"BuildPackage,{PACKAGE}".encode() not in expected):
+        if b"Build/Prepare" in makefile or makefile.count(COMPILE) != 1:
+            raise ValueError("Unexpected upstream linux-firmware Makefile; review the NPU provider")
+        makefile = makefile.replace(COMPILE, PREPARE + COMPILE)
+    if (makefile.count(PREPARE) != 1 or f"BuildPackage,{PACKAGE}".encode() not in recipe
+            or any(recipe.count(f"$(PKG_BUILD_DIR)/airoha/{name}".encode()) != 1 for name in BINARIES)):
         raise ValueError("Unexpected linux-firmware recipe; review the NPU provider")
     hashes = {}
-    for name, content in ((RECIPES[0], official[RECIPES[0]]), (RECIPES[1], expected)):
+    for name, content in zip(RECIPES, (makefile, recipe)):
         if (openwrt / name).read_bytes() != content:
             raise ValueError(f"NPU recipe was modified: {name}")
         hashes[name] = hashlib.sha256(content).hexdigest()
