@@ -436,6 +436,9 @@ new file mode 100644
 + 		goto unlock;
 ++	}
 + 
++ 	if (FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1) != PPE_PKT_TYPE_BRIDGE)
++ 		goto unlock;
++ 
 + 	airoha_ppe_foe_set_bridge_addrs(&br, eth_hdr(skb));
 + 	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
 + 				   airoha_l2_flow_table_params);
@@ -444,9 +447,6 @@ new file mode 100644
 + unlock:
 + 	spin_unlock_bh(&ppe_lock);
 + }
-+ 
-+ static int
-+ airoha_ppe_foe_l2_flow_commit_entry(struct airoha_ppe *ppe,
 +@@ -1338,42 +1504,55 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
 + 	}
 + 
