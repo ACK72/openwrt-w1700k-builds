@@ -20,10 +20,6 @@
       "original": "0a4696e1fd21129120b947b4378275d4002e1b6a"
     },
     {
-      "file": "0003-kernel-add-backports-for-EIP93-fixes.patch",
-      "original": "5bb8b4d8807dffe0789ba46bdeebabcd9a7a27b6"
-    },
-    {
       "file": "0005-wifi-mt76-mt7996-reg_lock-irqsave-prevent-AP-panic.patch",
       "source": "Gilly1970/Gemtek-W1700K-6.18@0aa0666de1366b69d5d73d98c19809affc1f76ed",
       "selected": [
