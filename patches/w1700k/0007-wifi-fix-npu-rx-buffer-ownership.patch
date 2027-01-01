@@ -14,7 +14,7 @@ diff --git a/package/kernel/mt76/patches/9999-wifi-mt76-fix-npu-rx-buffer-owners
 new file mode 100644
 --- /dev/null
 +++ b/package/kernel/mt76/patches/9999-wifi-mt76-fix-npu-rx-buffer-ownership.patch
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,111 @@
 +From: ACK72 <acikom72@gmail.com>
 +Date: Mon, 28 Sep 2026 22:56:33 +0900
 +Subject: [PATCH] wifi: mt76: npu: drop RX packets with an invalid fragment length
@@ -36,10 +36,15 @@ new file mode 100644
 +of a fragment that does not fit. A dropped packet counts against the poll
 +budget like a delivered one.
 +
++mt76 b0df9dce ("wifi: mt76: npu: acquire queue lock running npu napi")
++now holds the queue lock while it takes a packet from the ring, and hands
++the slots back only after the refill. A dropped packet leaves through the
++unlock path and no longer writes dma_idx itself.
++
 +Consolidates former ACK72 patches 0013, 0027.
 +
 +diff --git a/mt76.h b/mt76.h
-+index 08f1efa..eaa2e95 100644
++index 9ed550d..0f86d31 100644
 +--- a/mt76.h
 ++++ b/mt76.h
 +@@ -259,6 +259,7 @@ struct mt76_queue {
@@ -51,10 +56,10 @@ new file mode 100644
 + 	bool blocked;
 + 
 +diff --git a/npu.c b/npu.c
-+index 540f93c..dac4306 100644
++index bacc11a..f1761f2 100644
 +--- a/npu.c
 ++++ b/npu.c
-+@@ -34,7 +34,9 @@ int mt76_npu_fill_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
++@@ -36,7 +36,9 @@ int mt76_npu_fill_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
 + 		e->dma_addr[0] = page_pool_get_dma_addr(page) + offset;
 + 
 + 		memset(&desc[q->head], 0, sizeof(*desc));
@@ -65,7 +70,7 @@ new file mode 100644
 + 
 + 		q->head = (q->head + 1) % q->ndesc;
 + 		q->queued++;
-+@@ -60,8 +62,9 @@ void mt76_npu_queue_cleanup(struct mt76_dev *dev, struct mt76_queue *q)
++@@ -67,8 +69,9 @@ void mt76_npu_queue_cleanup(struct mt76_dev *dev, struct mt76_queue *q)
 + 	if (q->rx_head) {
 + 		dev_kfree_skb(q->rx_head);
 + 		q->rx_head = NULL;
@@ -76,7 +81,7 @@ new file mode 100644
 + 	spin_unlock_bh(&q->lock);
 + }
 + 
-+@@ -101,7 +104,21 @@ static int mt76_npu_rx_process_entry(struct napi_struct *napi)
++@@ -114,7 +117,21 @@ static int mt76_npu_rx_process_entry(struct napi_struct *napi)
 + 					e->dma_len[0],
 + 					page_pool_get_dma_dir(q->page_pool));
 + 
@@ -97,9 +102,9 @@ new file mode 100644
 ++			}
 ++		} else if (!q->rx_head) {
 + 			q->rx_head = napi_build_skb(e->buf, q->buf_size);
-+ 			if (!q->rx_head)
-+ 				return -ENOMEM;
-+@@ -118,12 +135,22 @@ static int mt76_npu_rx_process_entry(struct napi_struct *napi)
++ 			if (!q->rx_head) {
++ 				ret = -ENOMEM;
++@@ -133,12 +150,21 @@ static int mt76_npu_rx_process_entry(struct napi_struct *napi)
 + 				skb_add_rx_frag(q->rx_head, nr_frags, page,
 + 						e->buf - page_address(page),
 + 						len, q->buf_size);
@@ -115,10 +120,9 @@ new file mode 100644
 ++		/* The dropped packet still counts against the poll budget. */
 ++		q->rx_drop = false;
 ++		q->pending = 0;
-++		Q_WRITE(q, dma_idx, q->tail);
-++		return 0;
+++		goto error_unlock;
 ++	}
 ++
-+ 	dev->drv->rx_skb(dev, qid, q->rx_head, &info);
-+ 	mt76_rx_poll_complete(dev, qid, napi);
++ 	skb = q->rx_head;
 + 	q->rx_head = NULL;
++ 	q->pending = 0;
